@@ -540,11 +540,28 @@ bool FetchChunk(StreamState* state, int64_t offset) {
   /* Exactly the requested range and not a byte more.  Without this a server
    * that ignores Range starts streaming the whole object into memory, and the
    * first sign of trouble is the allocator giving up. */
-  req.max_body = static_cast<size_t>(want);
+  req.max_body = static_cast<size_t>(want) + (64 * 1024);
 
   Response response;
   if (!PerformWithRefresh(state, req, &response)) {
     return false;
+  }
+  if (response.status == 206) {
+    const std::string* content_range = response.Header("content-range");
+    if (!content_range) {
+      SetError("%s: range response omitted Content-Range", state->display.c_str());
+      return false;
+    }
+    char content_unit[32];
+    int64_t range_start = -1;
+    int64_t range_end = -1;
+    int64_t range_total = -1;
+    if (sscanf(content_range->c_str(), "%31s %" SCNd64 "-%" SCNd64 "/%" SCNd64,
+               content_unit, &range_start, &range_end, &range_total) != 4 ||
+        strcmp(content_unit, "bytes") != 0 || range_start != offset) {
+      SetError("%s: range response has mismatched Content-Range", state->display.c_str());
+      return false;
+    }
   }
   /* 200 means the server served the whole entity instead of the range.  That
    * is only harmless when the range covered the whole object anyway; at any
@@ -677,7 +694,12 @@ int FunopenClose(void* cookie) {
 }
 
 FILE* MakeStreamFile(StreamState* state) {
-  return funopen(state, FunopenRead, nullptr, FunopenSeek, FunopenClose);
+  FILE* file = funopen(state, FunopenRead, nullptr, FunopenSeek, FunopenClose);
+  if (!file) {
+    SetError("%s: could not create the read stream", state->display.c_str());
+    delete state;
+  }
+  return file;
 }
 
 #elif defined(__linux__) || defined(__GLIBC__)
@@ -714,7 +736,12 @@ FILE* MakeStreamFile(StreamState* state) {
   funcs.read = CookieRead;
   funcs.seek = CookieSeek;
   funcs.close = CookieClose;
-  return fopencookie(state, "rb", funcs);
+  FILE* file = fopencookie(state, "rb", funcs);
+  if (!file) {
+    SetError("%s: could not create the read stream", state->display.c_str());
+    delete state;
+  }
+  return file;
 }
 
 #else
@@ -867,7 +894,8 @@ bool ParseObjectSize(const std::string& text, int64_t* out) {
  * value that cannot legally sit in a header must not be stored. */
 void RecordEtag(StreamState* state, const Response& response) {
   const std::string* etag = response.Header("etag");
-  if (etag && IsSafeHeaderValue(*etag, 512)) {
+  if (etag && (etag->compare(0, 2, "W/") != 0) &&
+      IsSafeHeaderValue(*etag, 512)) {
     state->etag = *etag;
   }
 }
@@ -935,9 +963,14 @@ bool ProbeObject(StreamState* state) {
   if (probe_response.status == 206) {
     const std::string* range = probe_response.Header("content-range");
     if (range) {
-      const size_t slash = range->rfind('/');
-      if ((slash != std::string::npos) &&
-          ParseObjectSize(range->substr(slash + 1), &state->file_size)) {
+      char content_unit[32];
+      int64_t range_start = -1;
+      int64_t range_end = -1;
+      int64_t range_total = -1;
+      if ((sscanf(range->c_str(), "%31s %" SCNd64 "-%" SCNd64 "/%" SCNd64,
+                  content_unit, &range_start, &range_end, &range_total) == 4) &&
+          (strcmp(content_unit, "bytes") == 0) && (range_start == 0) &&
+          ParseObjectSize(range->substr(range->rfind('/') + 1), &state->file_size)) {
         RecordEtag(state, probe_response);
         return true;
       }
