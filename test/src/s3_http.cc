@@ -274,6 +274,7 @@ int main() {
     cass_cond(s3stream_open(url.c_str()) == nullptr);
     cass_equal_int(errno, failure.second);
     cass_cond(std::string(s3stream_last_error()).find("HTTP ") != std::string::npos);
+    cass_cond(std::string(s3stream_last_error()).find(url) == std::string::npos);
     errno = 0;
     cass_cond(stream_handle_open(url.c_str()) == nullptr);
     cass_equal_int(errno, failure.second);
