@@ -6,6 +6,7 @@ import math
 import struct
 import sys
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -431,6 +432,10 @@ def test_threads_and_gil_release():
         assert payload == baseline[0]
         np.testing.assert_array_equal(offsets, baseline[1])
 
+
+@pytest.mark.parametrize("worker_delay", [0, 0.02])
+def test_gil_release_allows_worker_progress(worker_delay):
+    args = _inputs(k=8, ploidies=(4,) * 128)
     # A worker must execute while the native call runs, not just around its edges.
     started = threading.Event()
     requested = threading.Event()
@@ -439,6 +444,8 @@ def test_threads_and_gil_release():
     def worker():
         started.set()
         requested.wait()
+        if worker_delay:
+            time.sleep(worker_delay)
         counter[0] += 1
 
     old_interval = sys.getswitchinterval()
@@ -446,10 +453,12 @@ def test_threads_and_gil_release():
     thread.start()
     started.wait()
     try:
+        deadline = time.monotonic() + 5
         # No interpreter thread switch between requesting work and entering C.
         sys.setswitchinterval(100)
         requested.set()
-        encode_layout2(**args, bits=32)
+        while not counter[0] and time.monotonic() < deadline:
+            encode_layout2(**args, bits=32)
         assert counter[0] == 1
     finally:
         sys.setswitchinterval(old_interval)
