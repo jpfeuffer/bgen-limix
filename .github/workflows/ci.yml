@@ -41,12 +41,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-26, windows-2025]
         build_type: [Release, Debug]
         include:
           - os: ubuntu-24.04
             sanitizers: ON
-          - os: macos-15
+          - os: macos-26
             sanitizers: OFF
           - os: windows-2025
             sanitizers: OFF
@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14, windows-2022]
+        os: [ubuntu-24.04, macos-26, windows-2022]
 
     steps:
       - uses: actions/checkout@v6.0.2
