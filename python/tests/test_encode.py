@@ -5,13 +5,12 @@ import itertools
 import math
 import struct
 import sys
-import threading
-import time
 
 import numpy as np
 import pytest
 from cbgen import BgenFile, encode_layout2, encode_layout2_hardcalls
 
+from ._gil import assert_gil_released
 from .test_native_layouts import _write_bgen
 
 
@@ -436,30 +435,4 @@ def test_threads_and_gil_release():
 @pytest.mark.parametrize("worker_delay", [0, 0.02])
 def test_gil_release_allows_worker_progress(worker_delay):
     args = _inputs(k=8, ploidies=(4,) * 128)
-    # A worker must execute while the native call runs, not just around its edges.
-    started = threading.Event()
-    requested = threading.Event()
-    counter = [0]
-
-    def worker():
-        started.set()
-        requested.wait()
-        if worker_delay:
-            time.sleep(worker_delay)
-        counter[0] += 1
-
-    old_interval = sys.getswitchinterval()
-    thread = threading.Thread(target=worker)
-    thread.start()
-    started.wait()
-    try:
-        deadline = time.monotonic() + 5
-        # No interpreter thread switch between requesting work and entering C.
-        sys.setswitchinterval(100)
-        requested.set()
-        while not counter[0] and time.monotonic() < deadline:
-            encode_layout2(**args, bits=32)
-        assert counter[0] == 1
-    finally:
-        sys.setswitchinterval(old_interval)
-        thread.join()
+    assert_gil_released(lambda: encode_layout2(**args, bits=32), worker_delay)
