@@ -62,6 +62,7 @@ jobs:
           CIBW_TEST_COMMAND: pytest {project}/python/tests -v
           # macOS: build native arm64 wheels on the ARM runner
           CIBW_ARCHS_MACOS: "native"
+          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=15.0"
           # Windows: build AMD64 only
           CIBW_ARCHS_WINDOWS: "AMD64"
           # Install OpenSSL headers needed by fetched curl on Linux. Retries
