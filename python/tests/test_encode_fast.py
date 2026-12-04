@@ -3,8 +3,6 @@
 import concurrent.futures
 import itertools
 import struct
-import sys
-import threading
 import zlib
 
 import numpy as np
@@ -17,6 +15,8 @@ from cbgen import (
     encode_layout2_hardcalls_legacy,
     layout2_fixed_size,
 )
+
+from ._gil import assert_gil_released
 
 
 def _block(gt, phase, legacy=True):
@@ -333,23 +333,14 @@ def test_specialized_threads_and_gil(which):
     expected = run()
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         assert all(result == expected for result in pool.map(lambda _: run(), range(8)))
-    ready, request = threading.Event(), threading.Event()
-    progress = []
 
-    def worker():
-        ready.set()
-        request.wait()
-        progress.append(True)
 
-    thread = threading.Thread(target=worker)
-    thread.start()
-    ready.wait()
-    interval = sys.getswitchinterval()
-    try:
-        sys.setswitchinterval(100)
-        request.set()
-        run()
-        assert progress
-    finally:
-        sys.setswitchinterval(interval)
-        thread.join()
+@pytest.mark.parametrize("which", ["fixed", "legacy"])
+@pytest.mark.parametrize("worker_delay", [0, 0.02])
+def test_specialized_gil_release(which, worker_delay):
+    args = _fixed_inputs(ns=8192, nv=16)
+    if which == "legacy":
+        call = lambda: encode_layout2_hardcalls_legacy(args[6], args[7])
+    else:
+        call = lambda: encode_layout2_fixed(*args)
+    assert_gil_released(call, worker_delay)

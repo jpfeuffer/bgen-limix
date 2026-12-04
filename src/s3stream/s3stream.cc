@@ -458,7 +458,7 @@ void RefreshIfExpired(StreamState* state) {
   }
 }
 
-void DescribeHttpFailure(const StreamState* state, const Response& response) {
+void DescribeHttpFailure(const Response& response) {
   const char* hint = "";
   switch (response.status) {
     case 403:
@@ -576,7 +576,7 @@ bool FetchChunk(StreamState* state, int64_t offset) {
                state->display.c_str(), offset);
       return false;
     }
-    DescribeHttpFailure(state, response);
+    DescribeHttpFailure(response);
     return false;
   }
 
@@ -984,7 +984,7 @@ bool ProbeObject(StreamState* state) {
     return false;
   }
 
-  DescribeHttpFailure(state, probe_response);
+  DescribeHttpFailure(probe_response);
   return false;
 }
 
